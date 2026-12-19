@@ -1,0 +1,109 @@
+# Sample: deploy this pull request's code to your own HTTPS origin, run Goalwrighte's Goals on it,
+# and tear the preview down. Read README.md in this folder first.
+#
+# Copy this folder to ci/pr-preview/ in your repository and this file to
+# .github/workflows/goalwrighte-preview.yml. Replace every <...> and adapt the provider
+# variables in the deploy and cleanup steps.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new commit cancels the Run of the commit before it.
+concurrency:
+  group: goalwrighte-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  goalwrighte:
+    name: Goalwrighte
+    environment: preview
+    # One pull request at a time uses the Site and the staging host; the others wait their turn.
+    # Deploy and run stay in this one job so no other deploy replaces the code under test.
+    concurrency:
+      group: goalwrighte-site-<Site id>
+      queue: max
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@<commit SHA> # the scripts and site are read from the checkout
+        with:
+          persist-credentials: false
+
+      - name: Deploy the preview
+        id: deploy
+        env:
+          # The merge commit this job checked out; the page and the revision file will hold it.
+          REVISION: ${{ github.sha }}
+          # Adapt: the command that publishes $PREVIEW_OUT_DIR to your host and prints its URL.
+          PREVIEW_DEPLOY_CMD: ./ci/pr-preview/my-provider-deploy.sh
+          # A staging host whose URL never changes: set this and the command prints nothing.
+          # PREVIEW_FIXED_URL: https://staging.example.com
+          # The provider's credential. Only this step and the cleanup step get it.
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+        run: |
+          url=$(sh ci/pr-preview/scripts/deploy.sh "$REVISION" "$RUNNER_TEMP/preview")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the revision
+        env:
+          REVISION: ${{ github.sha }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+        run: sh ci/pr-preview/scripts/wait-for-revision.sh "$PREVIEW_URL" "$REVISION" 300
+
+      - name: Goalwrighte
+        uses: Nemesisesq/goalwrighte-cli@<commit SHA of the v1.2.3 tag> # v1.2.3
+        with:
+          api-token: ${{ secrets.GOALWRIGHTE_API_TOKEN }}
+          version: v1.2.3
+          new-run: true
+          site: <Site id>
+          start-url: ${{ steps.deploy.outputs.url }}
+          goals: |
+            <Goal id>
+            <Goal id>
+
+      - name: Clean up the preview
+        if: always()
+        env:
+          REVISION: ${{ github.sha }}
+          PREVIEW_OUT_DIR: ${{ runner.temp }}/preview
+          PREVIEW_DESTROY_CMD: ./ci/pr-preview/my-provider-destroy.sh
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+        run: sh ci/pr-preview/scripts/cleanup.sh "$REVISION"
+
+  # Without Goalwrighte Cloud: Goal Runner, standalone. This needs private Goal Runner and Jev
+  # access, and your own model keys; nothing here works without them. Replace the job above
+  # with this one, or run both. The Goal is goals/preview-smoke.md, which also runs by hand:
+  #   run_goal run goals/preview-smoke.md --url <preview URL> --non-interactive
+  #
+  # goal-runner:
+  #   name: Goal Runner
+  #   environment: preview
+  #   concurrency:
+  #     group: goalwrighte-site-<Site id>
+  #     queue: max
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Check out the pull request
+  #       uses: actions/checkout@<commit SHA>
+  #       with:
+  #         persist-credentials: false
+  #     # Install run_goal at the engine Release your team pins, with access to the private
+  #     # Goal Runner source: see docs/go-runner.md in the Goal Runner repository. Chrome or
+  #     # Chromium must be on the runner. ubuntu-latest has Chrome.
+  #     - name: Deploy, run the Goal and clean up
+  #       env:
+  #         REVISION: ${{ github.sha }}
+  #         PREVIEW_DEPLOY_CMD: ./ci/pr-preview/my-provider-deploy.sh
+  #         PREVIEW_DESTROY_CMD: ./ci/pr-preview/my-provider-destroy.sh
+  #         PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+  #         # Your own model keys, which Goal Runner reads from the environment.
+  #         TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+  #         TEXT_MODEL_API_KEY: ${{ secrets.TEXT_MODEL_API_KEY }}
+  #       run: |
+  #         sh ci/pr-preview/scripts/lifecycle.sh "$REVISION" "$RUNNER_TEMP/preview" \
+  #           sh -c 'run_goal run ci/pr-preview/goals/preview-smoke.md --url "$PREVIEW_START_URL" --non-interactive'
+  #     # A Jev DONE is completed_unverified: read the result's page text and browser_errors
+  #     # against each criterion before you trust a pass.

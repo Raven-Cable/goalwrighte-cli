@@ -191,7 +191,9 @@ jobs:
       queue: max
     runs-on: ubuntu-latest
     steps:
-      # To test this pull request's code, deploy it to the Site in steps here.
+      # To test this pull request's code, deploy it to the Site in steps here, before the
+      # Goalwrighte step, and clean up after it with `if: always()`.
+      # examples/pr-preview/ has these steps, the scripts they call and a sample Goal.
       - uses: Nemesisesq/goalwrighte-cli@<commit SHA of the v1.2.3 tag> # v1.2.3
         with:
           api-token: ${{ secrets.GOALWRIGHTE_API_TOKEN }}
@@ -208,6 +210,8 @@ What to expect:
   use a staging Site and deploy the pull request to it in steps of this job, before the
   Goalwrighte step. Keep them in this job: its `concurrency` lets one pull request at a time
   deploy and run, so no other deploy replaces the code under test.
+  [examples/pr-preview/](examples/pr-preview/README.md) is a copyable recipe: deploy, wait for
+  the right build, run, read the check and clean up.
 - Each new commit starts a Run, which counts against the Plan. Read [Quota](#quota).
 - A pull request from a fork or from Dependabot gets no repository secrets, so the check fails
   with exit 2 and says why. Do not skip the job for them: GitHub counts a skipped check as
