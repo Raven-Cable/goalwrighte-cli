@@ -256,6 +256,8 @@ the same Run, before the pull request's own.
 
 #### Have Goalwrighte write the Goal
 
+[Complete GitHub Actions example](examples/pr-preview/README.md#automatic-acceptance-tests-on-a-pr-preview) — deploy a PR preview, verify the revision, draft a missing test, run it at the deployment URL and clean up.
+
 With `draft: true`, a pull request that has no Goal is not refused. In the same job, Goalwrighte:
 
 1. writes the standard Goal, one scenario, from the pull request's title, description and diff;

@@ -64,7 +64,7 @@ echo "ok: action.yml has a name, a short description and branding"
 # An input expanded into a run: script would run as shell, so every input reaches the script
 # through env:.
 # The same goes for a pull request's title, body and branch name, which its author chooses.
-for f in "$action" "$here"/.github/workflows/*.yml "$here/examples/pr-preview/workflow.yml"; do
+for f in "$action" "$here"/.github/workflows/*.yml "$here"/examples/pr-preview/*.yml; do
 	[ -f "$f" ] || { echo "FAIL: the example file ${f#"$here"/} is missing" >&2; exit 1; }
 	awk '/^ *(- *)?run: /{ind = index($0, "run:"); inrun = 1; if (/\$\{\{ *(inputs[.[]|github\.event\.pull_request\.(title|body|head\.ref))/) bad = 1; next}
 		inrun && NF && match($0, /^ */) && RLENGTH < ind {inrun = 0}
@@ -82,7 +82,7 @@ if grep -rqE --exclude=test.sh 'deployment_status|pull_request_target' "$here"; 
 	echo "FAIL: ci/ names deployment_status or pull_request_target" >&2
 	exit 1
 fi
-if grep -rE --exclude=test.sh 'uses:.*Nemesisesq/goalwrighte-cli@' "$here" |
+if grep -rE --exclude=test.sh 'uses:.*(Nemesisesq|Raven-Cable)/goalwrighte-cli@' "$here" |
 	grep -vE 'goalwrighte-cli@([[:xdigit:]]{40}|<commit SHA of the v[0-9]+\.[0-9]+\.[0-9]+ tag>)([[:space:]]|$)'; then
 	echo "FAIL: ci/ must pin the action by a 40-hex commit SHA" >&2
 	exit 1
@@ -261,5 +261,24 @@ echo "ok: workflow.yml runs on pull_request, cleans up with if: always() and kee
 awk '/^### /{insec = /^### On every pull request$/} insec && /examples\/pr-preview\/README\.md/ {found = 1} END {exit !found}' "$here/README.md" ||
 	{ echo "FAIL: README.md's 'On every pull request' section does not link examples/pr-preview/README.md" >&2; exit 1; }
 echo "ok: README.md links examples/pr-preview/README.md from 'On every pull request'"
+
+# The draft workflow needs a writable PR branch, a fresh Run and the same dynamic URL
+# in both the revision check and the action. Reuse the step reader above.
+sed '/^ *#/d' "$ex/auto-draft.yml" > "$wf"
+for scope in contents pull-requests checks; do
+	grep -q "^  $scope: write" "$wf" || { echo "FAIL: auto-draft.yml needs $scope: write" >&2; exit 1; }
+done
+for input in 'pull-request-goals: goals' 'draft: true' 'check-name: Goalwrighte UAT' 'new-run: true' \
+	'start-url: ${{ steps.deploy.outputs.url }}'; do
+	step Goalwrighte | grep -Fxq "          $input" || { echo "FAIL: auto-draft.yml needs $input" >&2; exit 1; }
+done
+grep -q '^  pull_request:$' "$wf" && grep -q '^    name: Goalwrighte UAT$' "$wf" &&
+	step 'Deploy the preview' | grep -Fq 'GITHUB_OUTPUT' &&
+	step 'Wait for the revision' | grep -Fq 'PREVIEW_URL: ${{ steps.deploy.outputs.url }}' &&
+	step 'Clean up the preview' | grep -Fq 'if: always()' &&
+	[ "$(grep -c GOALWRIGHTE_API_TOKEN "$wf")" = 1 ] &&
+	step Goalwrighte | grep -Fq 'secrets.GOALWRIGHTE_API_TOKEN' ||
+	{ echo "FAIL: check the trigger, job name, URL, cleanup and token scope in auto-draft.yml" >&2; exit 1; }
+echo "ok: auto-draft.yml drafts missing Goals and uses the verified preview URL"
 
 echo "ci/test.sh: all passed"
