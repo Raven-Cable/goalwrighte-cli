@@ -1,0 +1,108 @@
+# Copy to .github/workflows/goalwrighte-preview.yml and follow README.md in this folder.
+# Use a protected preview environment. Approve only reviewed changes from your own repository.
+name: Acceptance tests on PR previews
+on:
+  pull_request:
+
+permissions:
+  contents: write      # Commit a generated .feature file to the PR branch.
+  pull-requests: write # Read changed files and comment on the PR.
+  checks: write        # Report the result on the new commit.
+
+concurrency:
+  group: goalwrighte-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  goalwrighte:
+    name: Goalwrighte UAT
+    runs-on: ubuntu-latest
+    environment: preview
+    timeout-minutes: 45
+    env:
+      REVISION: ${{ github.event.pull_request.head.sha }}
+      # Each attempt owns a different preview, including during cancellation.
+      PREVIEW_ID: pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Require a trusted branch and a configured preview
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          SITE: ${{ vars.GOALWRIGHTE_SITE_ID }}
+          DEPLOY: ${{ vars.PREVIEW_DEPLOY_CMD }}
+          DESTROY: ${{ vars.PREVIEW_DESTROY_CMD }}
+        run: |
+          test "$HEAD_REPO" = "$GITHUB_REPOSITORY" || { echo "Use a reviewed branch in this repository."; exit 1; }
+          : "${SITE:?Set GOALWRIGHTE_SITE_ID}" "${DEPLOY:?Set PREVIEW_DEPLOY_CMD}" "${DESTROY:?Set PREVIEW_DESTROY_CMD}"
+
+      - name: Check out the PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Check the revision and preview scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$REVISION" ]; then
+            echo "::error::This run targets an older commit. If Goalwrighte committed a test, close and reopen the PR or pull the test and push a new commit."
+            exit 1
+          fi
+          for script in deploy resolve-url wait-for-revision cleanup; do
+            path="ci/pr-preview/scripts/$script.sh"
+            if [ ! -f "$path" ] || [ ! -r "$path" ]; then
+              echo "::error::Missing or unreadable $path. Update this PR branch from its base or restore the preview scripts, then push."
+              exit 1
+            fi
+          done
+
+      - name: Deploy the preview
+        id: deploy
+        timeout-minutes: 5
+        env:
+          PREVIEW_DEPLOY_CMD: ${{ vars.PREVIEW_DEPLOY_CMD }}
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+        run: |
+          : "${PREVIEW_DEPLOY_TOKEN:?Set PREVIEW_DEPLOY_TOKEN}"
+          url=$(sh ci/pr-preview/scripts/deploy.sh "$REVISION" "$RUNNER_TEMP/preview")
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for the revision
+        timeout-minutes: 6
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+        run: sh ci/pr-preview/scripts/wait-for-revision.sh "$PREVIEW_URL" "$REVISION" 300
+
+      - name: Check that the PR still points to this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          test "$head" = "$REVISION" || {
+            echo "::error::The PR changed during deployment. Push a new commit or reopen the PR to run on the current revision."
+            exit 1
+          }
+
+      # Run changed scenarios in goals/. If none changed, draft and commit one first.
+      - name: Goalwrighte
+        uses: Raven-Cable/goalwrighte-cli@29890ac7a8d9062f0f8290d5ed8f1384887881c9 # v1.20.0
+        with:
+          api-token: ${{ secrets.GOALWRIGHTE_API_TOKEN }}
+          version: v1.20.0
+          site: ${{ vars.GOALWRIGHTE_SITE_ID }}
+          start-url: ${{ steps.deploy.outputs.url }}
+          pull-request-goals: goals
+          draft: true
+          check-name: Goalwrighte UAT
+          new-run: true
+
+      - name: Clean up the preview
+        if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
+        timeout-minutes: 3
+        env:
+          PREVIEW_DESTROY_CMD: ${{ vars.PREVIEW_DESTROY_CMD }}
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+        run: sh ci/pr-preview/scripts/cleanup.sh "$REVISION"

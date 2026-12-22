@@ -64,7 +64,7 @@ echo "ok: action.yml has a name, a short description and branding"
 # An input expanded into a run: script would run as shell, so every input reaches the script
 # through env:.
 # The same goes for a pull request's title, body and branch name, which its author chooses.
-for f in "$action" "$here"/.github/workflows/*.yml "$here/examples/pr-preview/workflow.yml"; do
+for f in "$action" "$here"/.github/workflows/*.yml "$here"/examples/pr-preview/*.yml; do
 	[ -f "$f" ] || { echo "FAIL: the example file ${f#"$here"/} is missing" >&2; exit 1; }
 	awk '/^ *(- *)?run: /{ind = index($0, "run:"); inrun = 1; if (/\$\{\{ *(inputs[.[]|github\.event\.pull_request\.(title|body|head\.ref))/) bad = 1; next}
 		inrun && NF && match($0, /^ */) && RLENGTH < ind {inrun = 0}
@@ -82,7 +82,7 @@ if grep -rqE --exclude=test.sh 'deployment_status|pull_request_target' "$here"; 
 	echo "FAIL: ci/ names deployment_status or pull_request_target" >&2
 	exit 1
 fi
-if grep -rE --exclude=test.sh 'uses:.*Nemesisesq/goalwrighte-cli@' "$here" |
+if grep -rE --exclude=test.sh 'uses:.*(Nemesisesq|Raven-Cable)/goalwrighte-cli@' "$here" |
 	grep -vE 'goalwrighte-cli@([[:xdigit:]]{40}|<commit SHA of the v[0-9]+\.[0-9]+\.[0-9]+ tag>)([[:space:]]|$)'; then
 	echo "FAIL: ci/ must pin the action by a 40-hex commit SHA" >&2
 	exit 1
@@ -171,6 +171,13 @@ out=$(PREVIEW_DEPLOY_CMD='echo "building..."; echo "Preview ready at https://pr-
 	sh "$ex/scripts/deploy.sh" "$shaA" "$tmp/provider-out" 2>/dev/null)
 [ "$out" = "https://pr-7.preview.example.test/app" ] || { echo "FAIL: deploy.sh read this URL from the provider: $out" >&2; exit 1; }
 echo "ok: deploy.sh reads the preview URL a provider command prints"
+
+# The browser needs the directory slash for relative assets. Only the marker probe trims it.
+directory=https://staging.example.test/previews/pr-42-137-1/
+out=$(PREVIEW_DEPLOY_CMD="echo $directory" sh "$ex/scripts/deploy.sh" "$shaA" "$tmp/directory-out" 2>/dev/null)
+[ "$out" = "$directory" ] || { echo "FAIL: deploy.sh changed the preview directory URL to $out" >&2; exit 1; }
+ALLOW_HTTP_LOCALHOST=1 sh "$ex/scripts/wait-for-revision.sh" "$url/" "$shaA" 2 >/dev/null
+echo "ok: the browser keeps the trailing slash and the revision probe accepts it"
 
 # cleanup.sh runs the provider's destroy command, and a second run is safe.
 PREVIEW_DESTROY_CMD='echo "$PREVIEW_REVISION" >> "$STUB_DESTROYED"' STUB_DESTROYED=$tmp/destroyed \
@@ -261,5 +268,54 @@ echo "ok: workflow.yml runs on pull_request, cleans up with if: always() and kee
 awk '/^### /{insec = /^### On every pull request$/} insec && /examples\/pr-preview\/README\.md/ {found = 1} END {exit !found}' "$here/README.md" ||
 	{ echo "FAIL: README.md's 'On every pull request' section does not link examples/pr-preview/README.md" >&2; exit 1; }
 echo "ok: README.md links examples/pr-preview/README.md from 'On every pull request'"
+
+# The draft workflow needs a writable PR branch, a fresh Run and the same dynamic URL
+# in both the revision check and the action. Reuse the step reader above.
+sed '/^ *#/d' "$ex/auto-draft.yml" > "$wf"
+grep -q '^    environment: preview$' "$wf" &&
+	step 'Require a trusted branch' | grep -Fq 'test "$HEAD_REPO" = "$GITHUB_REPOSITORY"' &&
+	step 'Check out the PR head' | grep -Fq 'persist-credentials: false' &&
+	step 'Check that the PR still points' | grep -Fq 'test "$head" = "$REVISION"' ||
+	{ echo "FAIL: auto-draft.yml lost a branch, credential or revision safeguard" >&2; exit 1; }
+
+# Run the actual pre-deploy checks with a local gh stand-in and a simulated PR checkout.
+step 'Check the revision and preview scripts' | awk '/^        run: \|$/ {body=1; next}
+	body {sub(/^          /,""); print}' > "$tmp/preflight.sh"
+[ -s "$tmp/preflight.sh" ] && awk '/- name: Check the revision and preview scripts/ {ready=1}
+	/- name: Deploy the preview/ {exit !ready}' "$wf" &&
+	step 'Clean up the preview' | grep -Fq "steps.deploy.outcome != 'skipped'" ||
+	{ echo "FAIL: preflight must precede deploy and skip cleanup when deploy is skipped" >&2; exit 1; }
+mkdir -p "$tmp/checkout/ci/pr-preview"
+printf '%s\n' '#!/bin/sh' 'echo "$STUB_HEAD"' > "$tmp/bin/gh"
+chmod +x "$tmp/bin/gh"
+preflight() (
+	cd "$tmp/checkout"
+	PATH="$tmp/bin:$PATH" STUB_HEAD=$1 REVISION=$shaA PR=42 GITHUB_REPOSITORY=org/example sh -eu "$tmp/preflight.sh"
+)
+if preflight "$shaA" > "$tmp/log" 2>&1 || ! grep -q 'Update this PR branch' "$tmp/log"; then
+	echo "FAIL: a branch missing preview scripts needs setup instructions" >&2; exit 1
+fi
+cp -R "$ex/scripts" "$tmp/checkout/ci/pr-preview/"
+if preflight "$shaB" > "$tmp/log" 2>&1 || ! grep -q 'reopen the PR' "$tmp/log"; then
+	echo "FAIL: a stale retry needs instructions for the generated commit" >&2; exit 1
+fi
+preflight "$shaA"
+echo "ok: stale retries and branches without preview scripts stop before deployment"
+
+for scope in contents pull-requests checks; do
+	grep -q "^  $scope: write" "$wf" || { echo "FAIL: auto-draft.yml needs $scope: write" >&2; exit 1; }
+done
+for input in 'pull-request-goals: goals' 'draft: true' 'check-name: Goalwrighte UAT' 'new-run: true' \
+	'start-url: ${{ steps.deploy.outputs.url }}'; do
+	step Goalwrighte | grep -Fxq "          $input" || { echo "FAIL: auto-draft.yml needs $input" >&2; exit 1; }
+done
+grep -q '^  pull_request:$' "$wf" && grep -q '^    name: Goalwrighte UAT$' "$wf" &&
+	step 'Deploy the preview' | grep -Fq 'GITHUB_OUTPUT' &&
+	step 'Wait for the revision' | grep -Fq 'PREVIEW_URL: ${{ steps.deploy.outputs.url }}' &&
+	step 'Clean up the preview' | grep -Fq 'if: always()' &&
+	[ "$(grep -c GOALWRIGHTE_API_TOKEN "$wf")" = 1 ] &&
+	step Goalwrighte | grep -Fq 'secrets.GOALWRIGHTE_API_TOKEN' ||
+	{ echo "FAIL: check the trigger, job name, URL, cleanup and token scope in auto-draft.yml" >&2; exit 1; }
+echo "ok: auto-draft.yml drafts missing Goals and uses the verified preview URL"
 
 echo "ci/test.sh: all passed"

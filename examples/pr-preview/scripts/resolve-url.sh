@@ -26,4 +26,5 @@ https://*) ;;
 	exit 1
 	;;
 esac
-printf '%s\n' "${url%/}"
+# Preserve the browser's base path. Only the revision probe needs to trim a slash.
+printf '%s\n' "$url"

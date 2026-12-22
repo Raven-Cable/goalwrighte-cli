@@ -11,7 +11,8 @@ cleanup, the workflow's step order and secret handling) is ready to use.
 
 | File | What it is |
 | --- | --- |
-| `workflow.yml` | The sample GitHub Actions workflow, on `pull_request` only |
+| [auto-draft.yml](auto-draft.yml) | [Generate an acceptance test when the PR has none](#automatic-acceptance-tests-on-a-pr-preview) and run it at the deployment URL |
+| [workflow.yml](workflow.yml) | Run existing stored Goals on a shared staging Site |
 | `scripts/deploy.sh` | `deploy.sh <revision> <out-dir>`: renders the site and publishes it, prints the preview URL |
 | `scripts/resolve-url.sh` | Finds the URL when your provider picks a new one per deploy |
 | `scripts/wait-for-revision.sh` | `wait-for-revision.sh <url> <revision> [timeout-seconds]`: polls until the origin serves the revision |
@@ -20,9 +21,67 @@ cleanup, the workflow's step order and secret handling) is ready to use.
 | `site/` | A static page with a revision marker and one button, standing in for your app |
 | `goals/preview-smoke.feature`, `.md` | A Goal that checks the revision and the button |
 
+## Automatic acceptance tests on a PR preview
+
+[**Open the complete GitHub Actions workflow**](auto-draft.yml)
+
+Suppose a pull request changes the greeting on the sample page. The workflow deploys that
+revision, checks the revision marker at the URL the deployment returned, and runs a browser
+test there. The **Goalwrighte UAT** check reports the result in GitHub. Cleanup runs even
+when the test fails.
+
+- **The PR adds or changes `goals/*.feature` files** (including subfolders). Goalwrighte
+  runs those scenarios. You can edit a generated scenario and push to run the edited test.
+- **No scenario changed.** With `draft: true`, Goalwrighte drafts one from the PR title,
+  description and diff, commits `goals/pull-request-<number>.feature` to the branch, comments
+  on the PR and runs it immediately. Review the scenario to confirm it captures your intent.
+  The check follows the new test commit. The preview still serves the application revision
+  from before that test-only commit.
+
+**Retry after a generated test commit.** Close and reopen the PR, or pull the generated
+test and push a new commit. Either starts a fresh run that uses the committed scenario.
+GitHub's **Re-run jobs** keeps the original revision. When the job token commits the test,
+GitHub starts no separate workflow for it, so retrying the old job stops before deployment.
+
+### Set up the workflow
+
+1. Copy this folder to `ci/pr-preview/` and [auto-draft.yml](auto-draft.yml) to
+   `.github/workflows/goalwrighte-preview.yml`. Use it **instead of** `workflow.yml`.
+   After merging the setup, update existing PR branches from their base and push. The
+   workflow checks out the PR head, which must include the scripts in `ci/pr-preview/scripts/`.
+2. Create a protected GitHub environment named `preview` with required reviewers. Review the
+   workflow, scripts and PR before approving. Use trusted branches in the same repository.
+   If your plan lacks environment reviewers, restrict branch pushes to trusted contributors
+   before enabling the workflow. The deploy scripts on those branches receive provider credentials.
+   The job needs permission to commit, comment and publish checks. Drafting sends the title,
+   description and up to 60,000 bytes of diff to Goalwrighte and the drafting model.
+3. Set the environment variables and secrets below. Pick a verified staging Site. The simplest
+   dynamic URL is a **unique path** on its HTTPS origin, for example
+   `https://staging.example.com/previews/pr-42-137-1/`. Build the app for this path and
+   keep the trailing slash so relative links and assets resolve inside the preview.
+   A root-relative path such as `/app.js` loads from the staging root. A different hostname needs
+   [preview configuration and proof](#providers-whose-url-changes-per-deploy).
+4. Open a PR that changes the greeting in `ci/pr-preview/site/index.html` and describes the
+   expected text. Leave `goals/` untouched to try drafting. For your own app, adapt
+   [deploy.sh](scripts/deploy.sh) to publish the build with its revision marker.
+
+| GitHub environment setting | What to supply |
+| --- | --- |
+| Variable `GOALWRIGHTE_SITE_ID` | The fixed Site ID from **Goals → Run in CI**. |
+| Secret `GOALWRIGHTE_API_TOKEN` | A CI token scoped to that Site. |
+| Secret `PREVIEW_DEPLOY_TOKEN` | A credential scoped to your preview provider. |
+| Variable `PREVIEW_DEPLOY_CMD` | Your shell command to publish `$PREVIEW_OUT_DIR` under `$PREVIEW_ID`. Print the public HTTPS URL last. |
+| Variable `PREVIEW_DESTROY_CMD` | Your shell command to remove only `$PREVIEW_ID`. Succeed if it is already gone. |
+
+Both commands get `PREVIEW_REVISION`, `PREVIEW_ID` and `PREVIEW_DEPLOY_TOKEN`. Keep credentials
+out of the commands and URLs. Include the hidden `.well-known/` directory in the upload.
+The workflow generates a unique ID per attempt so simultaneous previews stay separate.
+Use provider expiry as a backup if the runner stops. For a single shared URL, use the
+[serialized workflow](workflow.yml) instead.
+
 ## The lifecycle
 
-1. **Deploy** the pull request's revision. The job checks out the merge commit GitHub builds for
+1. **Deploy** the pull request's revision. [workflow.yml](workflow.yml) checks out the merge commit GitHub builds for
    the pull request, and `${{ github.sha }}` is that commit. `deploy.sh` renders it into the page
    (`Revision: <sha>`) and into `/.well-known/goalwrighte-revision.txt`, then calls
    `PREVIEW_DEPLOY_CMD`. The step writes the preview URL to `$GITHUB_OUTPUT`.
@@ -133,7 +192,7 @@ Verification. Read its result's page text and `browser_errors` yourself: a Jev `
 - **Fork and Dependabot pull requests get no repository secrets.** The deploy step must
   fail when its credential is missing. GitHub counts a skipped check as passed, even a required
   one. For a fork, push reviewed commits to a branch of your repository.
-- The trigger is `pull_request`, with `permissions: contents: read`. The stored Goal example needs no other
+- In `workflow.yml` the trigger is `pull_request`, with `permissions: contents: read`. The stored Goal example needs no other
   permission; add `checks: read` only if you read check results yourself. Do not use a trigger
   that runs a workflow with secrets on code from outside the repository.
 
