@@ -38,17 +38,28 @@ when the test fails.
   The check follows the new test commit. The preview still serves the application revision
   from before that test-only commit.
 
+**Retry after a generated test commit.** Close and reopen the PR, or pull the generated
+test and push a new commit. Either starts a fresh run that uses the committed scenario.
+GitHub's **Re-run jobs** keeps the original revision. When the job token commits the test,
+GitHub starts no separate workflow for it, so retrying the old job stops before deployment.
+
 ### Set up the workflow
 
 1. Copy this folder to `ci/pr-preview/` and [auto-draft.yml](auto-draft.yml) to
    `.github/workflows/goalwrighte-preview.yml`. Use it **instead of** `workflow.yml`.
+   After merging the setup, update existing PR branches from their base and push. The
+   workflow checks out the PR head, which must include the scripts in `ci/pr-preview/scripts/`.
 2. Create a protected GitHub environment named `preview` with required reviewers. Review the
    workflow, scripts and PR before approving. Use trusted branches in the same repository.
+   If your plan lacks environment reviewers, restrict branch pushes to trusted contributors
+   before enabling the workflow. The deploy scripts on those branches receive provider credentials.
    The job needs permission to commit, comment and publish checks. Drafting sends the title,
    description and up to 60,000 bytes of diff to Goalwrighte and the drafting model.
 3. Set the environment variables and secrets below. Pick a verified staging Site. The simplest
    dynamic URL is a **unique path** on its HTTPS origin, for example
-   `https://staging.example.com/previews/pr-42-137-1/`. A different hostname needs
+   `https://staging.example.com/previews/pr-42-137-1/`. Build the app for this path and
+   keep the trailing slash so relative links and assets resolve inside the preview.
+   A root-relative path such as `/app.js` loads from the staging root. A different hostname needs
    [preview configuration and proof](#providers-whose-url-changes-per-deploy).
 4. Open a PR that changes the greeting in `ci/pr-preview/site/index.html` and describes the
    expected text. Leave `goals/` untouched to try drafting. For your own app, adapt
@@ -70,7 +81,7 @@ Use provider expiry as a backup if the runner stops. For a single shared URL, us
 
 ## The lifecycle
 
-1. **Deploy** the pull request's revision. The job checks out the merge commit GitHub builds for
+1. **Deploy** the pull request's revision. [workflow.yml](workflow.yml) checks out the merge commit GitHub builds for
    the pull request, and `${{ github.sha }}` is that commit. `deploy.sh` renders it into the page
    (`Revision: <sha>`) and into `/.well-known/goalwrighte-revision.txt`, then calls
    `PREVIEW_DEPLOY_CMD`. The step writes the preview URL to `$GITHUB_OUTPUT`.

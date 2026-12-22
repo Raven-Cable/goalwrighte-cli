@@ -172,6 +172,13 @@ out=$(PREVIEW_DEPLOY_CMD='echo "building..."; echo "Preview ready at https://pr-
 [ "$out" = "https://pr-7.preview.example.test/app" ] || { echo "FAIL: deploy.sh read this URL from the provider: $out" >&2; exit 1; }
 echo "ok: deploy.sh reads the preview URL a provider command prints"
 
+# The browser needs the directory slash for relative assets. Only the marker probe trims it.
+directory=https://staging.example.test/previews/pr-42-137-1/
+out=$(PREVIEW_DEPLOY_CMD="echo $directory" sh "$ex/scripts/deploy.sh" "$shaA" "$tmp/directory-out" 2>/dev/null)
+[ "$out" = "$directory" ] || { echo "FAIL: deploy.sh changed the preview directory URL to $out" >&2; exit 1; }
+ALLOW_HTTP_LOCALHOST=1 sh "$ex/scripts/wait-for-revision.sh" "$url/" "$shaA" 2 >/dev/null
+echo "ok: the browser keeps the trailing slash and the revision probe accepts it"
+
 # cleanup.sh runs the provider's destroy command, and a second run is safe.
 PREVIEW_DESTROY_CMD='echo "$PREVIEW_REVISION" >> "$STUB_DESTROYED"' STUB_DESTROYED=$tmp/destroyed \
 	sh "$ex/scripts/cleanup.sh" "$shaA" 2>/dev/null &&
@@ -265,6 +272,36 @@ echo "ok: README.md links examples/pr-preview/README.md from 'On every pull requ
 # The draft workflow needs a writable PR branch, a fresh Run and the same dynamic URL
 # in both the revision check and the action. Reuse the step reader above.
 sed '/^ *#/d' "$ex/auto-draft.yml" > "$wf"
+grep -q '^    environment: preview$' "$wf" &&
+	step 'Require a trusted branch' | grep -Fq 'test "$HEAD_REPO" = "$GITHUB_REPOSITORY"' &&
+	step 'Check out the PR head' | grep -Fq 'persist-credentials: false' &&
+	step 'Check that the PR still points' | grep -Fq 'test "$head" = "$REVISION"' ||
+	{ echo "FAIL: auto-draft.yml lost a branch, credential or revision safeguard" >&2; exit 1; }
+
+# Run the actual pre-deploy checks with a local gh stand-in and a simulated PR checkout.
+step 'Check the revision and preview scripts' | awk '/^        run: \|$/ {body=1; next}
+	body {sub(/^          /,""); print}' > "$tmp/preflight.sh"
+[ -s "$tmp/preflight.sh" ] && awk '/- name: Check the revision and preview scripts/ {ready=1}
+	/- name: Deploy the preview/ {exit !ready}' "$wf" &&
+	step 'Clean up the preview' | grep -Fq "steps.deploy.outcome != 'skipped'" ||
+	{ echo "FAIL: preflight must precede deploy and skip cleanup when deploy is skipped" >&2; exit 1; }
+mkdir -p "$tmp/checkout/ci/pr-preview"
+printf '%s\n' '#!/bin/sh' 'echo "$STUB_HEAD"' > "$tmp/bin/gh"
+chmod +x "$tmp/bin/gh"
+preflight() (
+	cd "$tmp/checkout"
+	PATH="$tmp/bin:$PATH" STUB_HEAD=$1 REVISION=$shaA PR=42 GITHUB_REPOSITORY=org/example sh -eu "$tmp/preflight.sh"
+)
+if preflight "$shaA" > "$tmp/log" 2>&1 || ! grep -q 'Update this PR branch' "$tmp/log"; then
+	echo "FAIL: a branch missing preview scripts needs setup instructions" >&2; exit 1
+fi
+cp -R "$ex/scripts" "$tmp/checkout/ci/pr-preview/"
+if preflight "$shaB" > "$tmp/log" 2>&1 || ! grep -q 'reopen the PR' "$tmp/log"; then
+	echo "FAIL: a stale retry needs instructions for the generated commit" >&2; exit 1
+fi
+preflight "$shaA"
+echo "ok: stale retries and branches without preview scripts stop before deployment"
+
 for scope in contents pull-requests checks; do
 	grep -q "^  $scope: write" "$wf" || { echo "FAIL: auto-draft.yml needs $scope: write" >&2; exit 1; }
 done

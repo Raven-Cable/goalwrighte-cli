@@ -40,6 +40,24 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
+      - name: Check the revision and preview scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+          if [ "$head" != "$REVISION" ]; then
+            echo "::error::This run targets an older commit. If Goalwrighte committed a test, close and reopen the PR or pull the test and push a new commit."
+            exit 1
+          fi
+          for script in deploy resolve-url wait-for-revision cleanup; do
+            path="ci/pr-preview/scripts/$script.sh"
+            if [ ! -f "$path" ] || [ ! -r "$path" ]; then
+              echo "::error::Missing or unreadable $path. Update this PR branch from its base or restore the preview scripts, then push."
+              exit 1
+            fi
+          done
+
       - name: Deploy the preview
         id: deploy
         timeout-minutes: 5
@@ -63,7 +81,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
-          test "$head" = "$REVISION" || { echo "The PR changed. Use the latest run."; exit 1; }
+          test "$head" = "$REVISION" || {
+            echo "::error::The PR changed during deployment. Push a new commit or reopen the PR to run on the current revision."
+            exit 1
+          }
 
       # Run changed scenarios in goals/. If none changed, draft and commit one first.
       - name: Goalwrighte
