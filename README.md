@@ -156,6 +156,13 @@ action's outputs are `exit-code`, the CLI's exit code, and `run-url`, the Run pa
 
 This runs the Site's stored Goals on each pull request and reports a check named Goalwrighte.
 
+Choose a recipe for hosting your own preview.
+
+- Use the [static page example](examples/preview/README.md) for one HTML file on a
+  host with PUT and DELETE. It includes the page, a Goal and a workflow.
+- Use the [application example](examples/pr-preview/README.md) to run your deployment
+  command and verify a revision marker before checking the application.
+
 1. On the Site's Goals tab, tick the Goals, click **Run in CI** and open **GitHub pull
    requests**. Copy the workflow: your ids and the current release are filled in.
    An agent connected to the [Goalwrighte MCP](https://app.goalwrighte.com/mcp) gets the same

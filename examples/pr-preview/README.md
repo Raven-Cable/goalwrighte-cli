@@ -1,5 +1,8 @@
 # Test a pull request's own code before it merges
 
+Use this recipe for an application deployed by your own command. For a single HTML
+file on a host with PUT and DELETE, use the [static page example](../preview/README.md).
+
 The `Goalwrighte` check from [On every pull request](../../README.md#on-every-pull-request)
 opens the Site as it is deployed. This folder is a copy-and-adapt recipe for the missing part:
 deploy the pull request's code to an HTTPS origin your team owns, wait until that origin serves

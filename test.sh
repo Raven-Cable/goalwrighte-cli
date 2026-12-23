@@ -98,6 +98,8 @@ awk '/^  - key: |^```/{if (deploy && !nocache) bad = 1; deploy = 0; nocache = 0}
 	END {exit bad}' "$here/README.md" || { echo "FAIL: an RWX deploy task in README.md does not set cache: false" >&2; exit 1; }
 echo "ok: every RWX deploy task in README.md sets cache: false"
 
+ruby "$here/test-preview.rb"
+
 # examples/pr-preview/ is the copyable recipe for "On every pull request" that deploys the pull
 # request's code to the team's own HTTPS origin first. Everything below runs on 127.0.0.1 with
 # stand-ins for the deploy provider, the Goalwrighte CLI and Goal Runner: no credentials, no
