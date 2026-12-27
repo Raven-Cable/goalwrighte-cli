@@ -32,28 +32,45 @@ esac
 
 command -v curl >/dev/null || fail "curl is not installed"
 if command -v sha256sum >/dev/null; then
-	sha256() { sha256sum "$1" | cut -d ' ' -f 1; }
+	sha256() { sha256sum < "$1"; }
 elif command -v shasum >/dev/null; then
-	sha256() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
+	sha256() { shasum -a 256 < "$1"; }
 else
 	fail "neither sha256sum nor shasum is installed"
 fi
 
 file=goalwrighte_${os}_${arch}
-base=${GOALWRIGHTE_RELEASES:-https://github.com/Nemesisesq/goalwrighte-cli/releases/download}/$version
+base=${GOALWRIGHTE_RELEASES:-https://github.com/Raven-Cable/goalwrighte-cli/releases/download}/$version
 bin_dir=${GOALWRIGHTE_BIN_DIR:-$HOME/.local/bin}
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+stage=
+trap 'rm -rf "$tmp"; if [ -n "$stage" ]; then rm -rf "$stage"; fi' EXIT
+trap 'exit 1' HUP INT TERM
 curl -fsSL --retry 2 -o "$tmp/$file" "$base/$file" || fail "could not download $base/$file"
 curl -fsSL --retry 2 -o "$tmp/checksums.txt" "$base/checksums.txt" || fail "could not download $base/checksums.txt"
 
-want=$(awk -v f="$file" '$2 == f { print $1 }' "$tmp/checksums.txt")
-[ -n "$want" ] || fail "checksums.txt does not list $file"
-got=$(sha256 "$tmp/$file")
+want=$(LC_ALL=C awk -v f="$file" '
+  $2 == f || $2 == "*" f {
+    count++
+    if (NF != 2 || length($1) != 64 || $1 ~ /[^[:xdigit:]]/) malformed = 1
+    digest = tolower($1)
+  }
+  END {
+    if (count != 1 || malformed) exit 1
+    print digest
+  }
+' "$tmp/checksums.txt") || fail "checksums.txt must list $file exactly once with a valid SHA-256"
+got=$(sha256 "$tmp/$file") || fail "could not calculate the SHA-256 of $file"
+got=${got%% *}
 [ "$got" = "$want" ] || fail "$file has SHA-256 $got, checksums.txt says $want; nothing was installed"
 
-mkdir -p "$bin_dir"
-chmod 755 "$tmp/$file"
-mv "$tmp/$file" "$bin_dir/goalwrighte"
-echo "Installed the Goalwrighte CLI $version at $bin_dir/goalwrighte"
+dest=$bin_dir/goalwrighte
+mkdir -p -- "$bin_dir"
+[ ! -d "$dest" ] || fail "$dest is a directory"
+# A rename within the destination filesystem publishes the complete, verified executable.
+stage=$(mktemp -d "$bin_dir/.goalwrighte.XXXXXX")
+cp -- "$tmp/$file" "$stage/goalwrighte"
+chmod 755 "$stage/goalwrighte"
+mv -f -- "$stage/goalwrighte" "$dest"
+echo "Installed the Goalwrighte CLI $version at $dest"

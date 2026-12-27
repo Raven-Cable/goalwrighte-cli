@@ -1,7 +1,5 @@
 #!/bin/sh
-# Runs install.sh against a release directory made here, with a shell script standing in for
-# the binary: a good release installs and runs, and a wrong checksum, a missing checksum and a
-# version that is not a tag or holds a path are each refused with nothing installed.
+# Run the installer against a local release fixture, then check the CI wrappers.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -9,46 +7,66 @@ srv=
 trap '[ -z "$srv" ] || { kill "$srv"; wait "$srv" || true; } 2>/dev/null; rm -rf "$tmp"' EXIT
 
 release=$tmp/releases/v0.0.1
-mkdir -p "$release"
-printf '#!/bin/sh\necho "goalwrighte stand-in $*"\n' > "$release/goalwrighte_linux_amd64"
-for t in linux_arm64 darwin_amd64 darwin_arm64; do
-	cp "$release/goalwrighte_linux_amd64" "$release/goalwrighte_$t"
+mkdir -p "$release" "$tmp/empty"
+for target in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do
+	printf '#!/bin/sh\necho v0.0.1\n' > "$release/goalwrighte_$target"
 done
 sums() {
 	if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
 (cd "$release" && sums goalwrighte_* > checksums.txt)
+cp -R "$release" "$tmp/valid"
 
-install() {
-	GOALWRIGHTE_RELEASES="file://$tmp/releases" GOALWRIGHTE_VERSION=$1 GOALWRIGHTE_BIN_DIR=$2 sh "$here/install.sh"
+# The README asks for curl and sha256sum or shasum only, so install(1) is not there to use.
+mkdir "$tmp/without"
+printf '#!/bin/sh\necho "install: not found" >&2\nexit 127\n' > "$tmp/without/install"
+chmod +x "$tmp/without/install"
+
+install_release() {
+	PATH="$tmp/without:$PATH" GOALWRIGHTE_RELEASES="file://$tmp/releases" GOALWRIGHTE_VERSION=$1 GOALWRIGHTE_BIN_DIR=$2 sh "$here/install.sh"
+}
+version() {
+	(cd "$tmp/empty" && "$1/goalwrighte" version)
 }
 refused() {
-	if install "$1" "$tmp/refused" 2>"$tmp/err"; then
+	if install_release "$1" "$tmp/bin" 2>"$tmp/err"; then
 		echo "FAIL: $2 was installed" >&2
 		exit 1
 	fi
-	if [ -e "$tmp/refused/goalwrighte" ]; then
-		echo "FAIL: $2 left a file behind" >&2
-		exit 1
-	fi
-	echo "ok: $2 is refused: $(cat "$tmp/err")"
+	grep -F "$3" "$tmp/err"
+	cmp "$tmp/working" "$tmp/bin/goalwrighte"
+	[ "$(version "$tmp/bin")" = v0.0.1 ]
+	[ "$(ls -A "$tmp/bin")" = goalwrighte ]
+	echo "ok: $2 is refused and the existing install still runs"
+}
+reset_fixture() {
+	cp "$tmp/valid/"* "$release/"
 }
 
-install v0.0.1 "$tmp/bin"
-out=$("$tmp/bin/goalwrighte" version)
-[ "$out" = "goalwrighte stand-in version" ] || { echo "FAIL: the installed file printed: $out" >&2; exit 1; }
-echo "ok: the installed file runs"
+install_release v0.0.1 "$tmp/bin"
+[ "$(version "$tmp/bin")" = v0.0.1 ]
+cp "$tmp/bin/goalwrighte" "$tmp/working"
+echo "ok: the pinned release runs from an empty folder"
 
-refused latest 'the version "latest"'
-refused '' 'an empty version'
-refused v0.0.2 'a release that does not exist'
-refused v0.0.1/../v0.0.1 'a version that holds a path'
+refused latest 'the version "latest"' 'must be a release tag'
+refused '' 'an empty version' 'must be a release tag'
+refused v0.0.2 'a release that does not exist' 'could not download'
+refused v0.0.1/../v0.0.1 'a version that holds a path' 'must be a release tag'
 
-sed 's/^[0-9a-f]\{8\}/00000000/' "$release/checksums.txt" > "$tmp/sums" && mv "$tmp/sums" "$release/checksums.txt"
-refused v0.0.1 'a binary that does not match its checksum'
-
+rm "$release"/goalwrighte_*
+refused v0.0.1 'an absent binary' 'could not download'
+reset_fixture
+rm "$release/checksums.txt"
+refused v0.0.1 'an absent checksum file' 'could not download'
 : > "$release/checksums.txt"
-refused v0.0.1 'a binary checksums.txt does not list'
+refused v0.0.1 'an absent checksum entry' 'exactly once with a valid SHA-256'
+sed 's/^[^ ]*/invalid/' "$tmp/valid/checksums.txt" > "$release/checksums.txt"
+refused v0.0.1 'a malformed checksum entry' 'exactly once with a valid SHA-256'
+cat "$tmp/valid/checksums.txt" "$tmp/valid/checksums.txt" > "$release/checksums.txt"
+refused v0.0.1 'a duplicate checksum entry' 'exactly once with a valid SHA-256'
+reset_fixture
+for bin in "$release"/goalwrighte_*; do printf '# changed\n' >> "$bin"; done
+refused v0.0.1 'a binary that does not match its checksum' 'nothing was installed'
 
 # GitHub Marketplace lists the action from action.yml: a name, a short description and
 # branding with a color it accepts (#358).

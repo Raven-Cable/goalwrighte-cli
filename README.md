@@ -37,7 +37,7 @@ binary and runs it.
 | 1 | A Result other than Completed unverified, or a Criterion judged failed, by a Member or by the Assessor with no Member judgment |
 | 2 | Refused or misconfigured, including an empty API token |
 | 3 | Platform failure, the wait for the Results ran out, or an answer the CLI does not know |
-| 4 | `quota_exhausted`: the Workspace's Plan has no Runs left this month |
+| 4 | `quota_exhausted`: the Workspace's Plan has no allowance left this month (Runs, or Goal executions on the Goal-execution Plans; see [Quota](#quota)) |
 | 5 | Completed unverified, awaiting Verification: a Criterion is unclear or not assessed and no Member judged it, or a Member must verify |
 
 The wait for the Assessment is bounded: `--wait-assessment` (5 minutes by default) once the
@@ -301,6 +301,13 @@ comment on the pull request says so and links that Run. This fails nothing and w
 one more Run, and the job waits for it after its own Run, up to `wait` plus `wait-assessment`.
 Without a Site that serves the base commit, leave it out.
 
+Writing your own Goals is free and unlimited. Automated drafting has limits of its own: a title of
+at most 300 characters, a description of at most 10,000 and a diff of at most 64 KiB. On the Goal-execution Plans each
+Workspace also has a monthly draft allowance, apart from Goal executions: a test allowance of 10
+drafts per Free Workspace per UTC month, with a finite limit for each paid Plan still to be set
+([#490](https://github.com/Nemesisesq/goalwrighte-cloud/issues/490), not enforced yet). A draft
+uses no Goal execution; running it does.
+
 From a shell, `--draft-missing-goal`, `--check-name <name>` and `--base-site <id>` do the same.
 `--goal-file <path>` runs any file holding one scenario, once per file, and
 `--pull-request-goals <folder>` does what the input does. The second reads `GITHUB_REF`,
@@ -527,19 +534,49 @@ No API token can record Verification.
 
 ## Quota
 
+What the allowance counts depends on the Workspace's Plan. The Plan tab of the Workspace page
+says which: Runs, or Goal executions.
+
+### Run-based Plans
+
 - Each Run the CLI starts counts against the Plan's monthly Run quota. The free Plan includes
   20 Runs a month and refuses Runs past them; Starter and Pro bill them as overage.
+- A schedule that starts a new Run every night uses about 30 a month, more than the free Plan
+  includes. On the free Plan, schedule twice a week instead: `cron: "17 6 * * 1,4"` starts about
+  9 Runs a month.
 - A finished Run whose every Goal ended in a platform or model engine error does not count, nor
   as overage: the model provider rate-limited, refused Goalwrighte's keys, failed or could not
   be reached, or Chrome could not start. An engine error the Site can cause, such as
   `StalePage`, `BrowserError` or a step that ran past its deadline, counts.
+- A Run canceled before it starts does not count; one canceled after it starts does.
+
+### Goal-execution Plans
+
+These are not on sale yet. They are released together with their public pricing.
+
+- A Run uses one Goal execution for each Goal in it: checking five Goals four times uses 20,
+  whether grouped in four Runs of five or run separately.
+- Free includes 50 a month and blocks further ones. Starter (500), Pro (2,000) and Agency
+  (6,000) allow optional overage, up to a monthly spending limit an Owner sets, which starts
+  at $0.
+- A schedule that starts a new Run every night uses about 30 a month for each Goal in it.
+- Each Goal counts on its own, not with its Run. One that never started does not count: the Run
+  was canceled or its shared timeout ran out first. One that started counts, also when the Run
+  is then canceled.
+- A Goal stopped by a failure of the platform or a model provider does not count, whatever the
+  other Goals of its Run did. An error the Site can cause counts. A Goal whose login
+  prerequisite failed, or that was skipped with the Goal it depends on, does not count.
+- Goal executions are not metered yet
+  ([#482](https://github.com/Nemesisesq/goalwrighte-cloud/issues/482)): until then the allowance
+  caps the Runs started, and no usage is reported.
+
+### On either
+
 - A schedule reuses a Run only when its commit, Goals, start URL and timeout match one that
   still holds its key. With no commit, after a failed or canceled Run, or with `new-run`, it
-  starts another. Starting a new Run every night uses about 30 a month, more than the free Plan includes.
-- On the free Plan, schedule twice a week instead: `cron: "17 6 * * 1,4"` starts about 9 Runs
-  a month.
-- A re-run that finds its Run starts nothing and uses no quota. `--new-run` always starts a
-  Run.
-- When the quota is used up the CLI exits 4. It exits 4 as well when a Run ends with the
+  starts another.
+- A re-run that finds its Run starts nothing and uses no allowance. `--new-run` always starts a
+  Run, which counts again.
+- When the allowance is used up the CLI exits 4. It exits 4 as well when a Run ends with the
   failure reason `quota_exhausted`.
 - `--timeout` cannot exceed the Plan's maximum; a larger value is refused and the job exits 2.
