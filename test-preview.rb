@@ -16,7 +16,9 @@ File.read("README.md").scan(/\]\(([^)]+)\)/).flatten.each do |link|
   headings = page.scan(/^#+ (.*)$/).flatten.map { |h| h.downcase.gsub(/[^a-z0-9 -]/, "").tr(" ", "-") }
   raise "missing guide link #{link}" unless headings.include?(anchor)
 end
-raise "missing pickup scenario" unless File.read("delivery.feature").include?("Pickup is free at the Market Street store.")
+message = "Pickup is free at the Market Street store."
+raise "missing pickup scenario" unless File.read("delivery.feature").include?(message)
+raise "sample page missing message" unless File.read("public/index.html").include?(message)
 workflow = YAML.safe_load(File.read("preview.yml"))
 job = workflow.fetch("jobs").fetch("preview")
 # Psych may parse an unquoted on key as the boolean true.
