@@ -72,38 +72,3 @@ jobs:
           PREVIEW_DESTROY_CMD: ./ci/pr-preview/my-provider-destroy.sh
           PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
         run: sh ci/pr-preview/scripts/cleanup.sh "$REVISION"
-
-  # Without Goalwrighte Cloud: Goal Runner, standalone. This needs private Goal Runner and Jev
-  # access, and your own model keys; nothing here works without them. Replace the job above
-  # with this one, or run both. The Goal is goals/preview-smoke.md, which also runs by hand:
-  #   run_goal run goals/preview-smoke.md --url <preview URL> --non-interactive
-  #
-  # goal-runner:
-  #   name: Goal Runner
-  #   environment: preview
-  #   concurrency:
-  #     group: goalwrighte-site-<Site id>
-  #     queue: max
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - name: Check out the pull request
-  #       uses: actions/checkout@<commit SHA>
-  #       with:
-  #         persist-credentials: false
-  #     # Install run_goal at the engine Release your team pins, with access to the private
-  #     # Goal Runner source: see docs/go-runner.md in the Goal Runner repository. Chrome or
-  #     # Chromium must be on the runner. ubuntu-latest has Chrome.
-  #     - name: Deploy, run the Goal and clean up
-  #       env:
-  #         REVISION: ${{ github.sha }}
-  #         PREVIEW_DEPLOY_CMD: ./ci/pr-preview/my-provider-deploy.sh
-  #         PREVIEW_DESTROY_CMD: ./ci/pr-preview/my-provider-destroy.sh
-  #         PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
-  #         # Your own model keys, which Goal Runner reads from the environment.
-  #         TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-  #         TEXT_MODEL_API_KEY: ${{ secrets.TEXT_MODEL_API_KEY }}
-  #       run: |
-  #         sh ci/pr-preview/scripts/lifecycle.sh "$REVISION" "$RUNNER_TEMP/preview" \
-  #           sh -c 'run_goal run ci/pr-preview/goals/preview-smoke.md --url "$PREVIEW_START_URL" --non-interactive'
-  #     # A Jev DONE is completed_unverified: read the result's page text and browser_errors
-  #     # against each criterion before you trust a pass.

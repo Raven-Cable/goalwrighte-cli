@@ -16,7 +16,9 @@ File.read("README.md").scan(/\]\(([^)]+)\)/).flatten.each do |link|
   headings = page.scan(/^#+ (.*)$/).flatten.map { |h| h.downcase.gsub(/[^a-z0-9 -]/, "").tr(" ", "-") }
   raise "missing guide link #{link}" unless headings.include?(anchor)
 end
-raise "Goal files differ" unless File.read("delivery.md") == File.read("delivery.feature")
+message = "Pickup is free at the Market Street store."
+raise "missing pickup scenario" unless File.read("delivery.feature").include?(message)
+raise "sample page missing message" unless File.read("public/index.html").include?(message)
 workflow = YAML.safe_load(File.read("preview.yml"))
 job = workflow.fetch("jobs").fetch("preview")
 # Psych may parse an unquoted on key as the boolean true.
@@ -109,34 +111,3 @@ Dir.mktmpdir do |dir|
   end
 end
 puts "ok: preview workflow checks the deployed bytes and removes the preview"
-
-# Exercise the standalone verdict without invoking a model or reading provider keys.
-Dir.mktmpdir do |dir|
-  File.write("#{dir}/run_goal", <<~'SH')
-    #!/bin/sh
-    [ "$1" = run ] && [ -f "$2" ] && [ "$3" = --url ] && [ "$4" = "$URL" ] || exit 2
-    shift 4
-    [ "$*" = "--non-interactive --max-steps 10 --timeout 2m --verify-completion --debug" ] || exit 2
-    echo "$RESULT"
-    exit "${FAKE_RUN_EXIT:-0}"
-  SH
-  File.chmod(0755, "#{dir}/run_goal")
-  url = "http://127.0.0.1:8080/"
-  message = "Pickup is free at the Market Street store."
-  raise "sample page missing message" unless File.read("public/index.html").include?(message)
-  good = {status: "completed_unverified", url: url, browser_errors: {count: 0},
-          model_verification: {verdict: "complete", evidence: {"page-text" => {text: message}}}}
-  env = {"PATH" => "#{dir}:#{ENV.fetch("PATH")}", "URL" => url,
-         "RESULT" => JSON.generate(results: [good]), "FAKE_RUN_EXIT" => "3"}
-  system(env, "sh", "local.sh", url, out: File::NULL, err: File::NULL)
-  raise "runner error lost" unless $?.exitstatus == 3
-  [{}, {status: "incomplete"}, {url: "http://elsewhere/"}, {browser_errors: {count: 1}}, {model_verification: nil},
-   {model_verification: good[:model_verification].merge(verdict: "incomplete")},
-   {model_verification: {verdict: "complete", evidence: {}}}].each do |change|
-    env = {"PATH" => "#{dir}:#{ENV.fetch("PATH")}", "URL" => url,
-           "RESULT" => JSON.generate(results: [good.merge(change)])}
-    ok = system(env, "sh", "local.sh", url, out: File::NULL, err: File::NULL)
-    raise "wrong local verdict for #{change}" unless ok == change.empty?
-  end
-end
-puts "ok: standalone check requires the right page, message and clean browser evidence"

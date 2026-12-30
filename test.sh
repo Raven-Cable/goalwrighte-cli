@@ -120,11 +120,11 @@ ruby "$here/test-preview.rb"
 
 # examples/pr-preview/ is the copyable recipe for "On every pull request" that deploys the pull
 # request's code to the team's own HTTPS origin first. Everything below runs on 127.0.0.1 with
-# stand-ins for the deploy provider, the Goalwrighte CLI and Goal Runner: no credentials, no
+# stand-ins for the deploy provider and the Goalwrighte CLI: no credentials, no
 # deployment, no model spend.
 ex=$here/examples/pr-preview
 for f in README.md workflow.yml site/index.html site/.well-known/goalwrighte-revision.txt \
-	goals/preview-smoke.feature goals/preview-smoke.md scripts/deploy.sh scripts/wait-for-revision.sh \
+	goals/preview-smoke.feature scripts/deploy.sh scripts/wait-for-revision.sh \
 	scripts/cleanup.sh scripts/resolve-url.sh scripts/lifecycle.sh; do
 	[ -f "$ex/$f" ] || { echo "FAIL: the example file examples/pr-preview/$f is missing" >&2; exit 1; }
 done
@@ -208,13 +208,11 @@ PREVIEW_DESTROY_CMD='echo "$PREVIEW_REVISION" >> "$STUB_DESTROYED"' STUB_DESTROY
 [ "$(grep -c "^$shaA$" "$tmp/destroyed")" = 2 ] || { echo "FAIL: cleanup.sh did not pass the revision to the destroy command" >&2; exit 1; }
 echo "ok: cleanup.sh calls PREVIEW_DESTROY_CMD with the revision and can run twice"
 
-# The workflow's step order, with the Goalwrighte CLI and Goal Runner replaced by stubs that
-# record their arguments and exit as told.
+# The workflow's step order, with a stub CLI that records its arguments and exits as told.
 bin=$tmp/stubs
 mkdir -p "$bin"
 printf '#!/bin/sh\necho "$0 $*" >> "$STUB_LOG"\nexit "${STUB_EXIT:-0}"\n' > "$bin/goalwrighte"
 chmod +x "$bin/goalwrighte"
-cp "$bin/goalwrighte" "$bin/run_goal"
 lifecycle() { # name, stub exit code, goal command
 	(
 		export STUB_LOG=$tmp/$1.log STUB_EXIT=$2 PATH="$bin:$PATH" PREVIEW_PROVIDER=local \
@@ -240,13 +238,8 @@ fi
 [ -f "$tmp/failed.log" ] || { echo "FAIL: the Goal step did not run" >&2; exit 1; }
 [ ! -e "$www/failed" ] || { echo "FAIL: the preview is still there after a failing Goal" >&2; exit 1; }
 echo "ok: after a failing Goal, cleanup still ran and the overall exit code is non-zero"
-lifecycle standalone 0 'run_goal run goals/preview-smoke.md --url "$PREVIEW_START_URL"' ||
-	{ echo "FAIL: the standalone Goal Runner lifecycle failed" >&2; exit 1; }
-grep -q -- "run goals/preview-smoke.md --url $base/standalone\$" "$tmp/standalone.log" ||
-	{ echo "FAIL: run_goal did not get the preview URL" >&2; exit 1; }
-echo "ok: the standalone Goal Runner command gets the preview URL"
 
-# workflow.yml: comments out, so a commented alternative is not read as a step.
+# Check the active workflow steps.
 wf=$tmp/workflow.yml
 sed '/^ *#/d' "$ex/workflow.yml" > "$wf"
 step() { awk -v n="$1" '/^      - /{p = index($0, "name: " n) > 0} p' "$wf"; }
