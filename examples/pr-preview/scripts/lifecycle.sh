@@ -3,7 +3,7 @@
 # The whole lifecycle in one process: deploy, wait for the revision, run <command> with the
 # preview URL in PREVIEW_START_URL, and clean up whether or not the command passed. Exits with the
 # first failure's code. workflow.yml runs these as separate steps; use this to rehearse the
-# lifecycle with PREVIEW_PROVIDER=local, or in the standalone Goal Runner job.
+# lifecycle with PREVIEW_PROVIDER=local.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 3 ] || { echo "usage: lifecycle.sh <revision> <out-dir> <command> [args...]" >&2; exit 2; }

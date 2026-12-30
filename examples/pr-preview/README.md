@@ -22,7 +22,7 @@ cleanup, the workflow's step order and secret handling) is ready to use.
 | `scripts/cleanup.sh` | `cleanup.sh <revision>`: tears the preview down, safe to run twice |
 | `scripts/lifecycle.sh` | The four steps in one process, to rehearse them on your machine |
 | `site/` | A static page with a revision marker and one button, standing in for your app |
-| `goals/preview-smoke.feature`, `.md` | A Goal that checks the revision and the button |
+| `goals/preview-smoke.feature` | A Goal that checks the revision and the button |
 
 ## Automatic acceptance tests on a PR preview
 
@@ -105,6 +105,8 @@ Use provider expiry as a backup if the runner stops. For a single shared URL, us
 
 To rehearse steps 1, 2 and 5 on your machine with no provider and no credentials,
 use a fresh directory. The script refuses to reuse an existing preview directory.
+This rehearsal checks deployment, readiness and cleanup. To run the Goals, use
+Goalwrighte Cloud with a public HTTPS preview URL.
 
 ```sh
 mkdir -p /tmp/www && (cd /tmp/www && python3 -m http.server 8080 --bind 127.0.0.1) &
@@ -171,13 +173,6 @@ separating one revision from the next. The rules are in the
 | --- | --- |
 | The scripts, the site, the Goal file, the workflow's shape, the rehearsal above | Only the files here, `curl` and `python3` (or `busybox httpd`) |
 | Stored Goals, Runs, the `Goalwrighte` check and its job summary, Verification | Goalwrighte Cloud: a Site with Origin proof, an API token, and the action |
-| `run_goal` on the Goal file, with no Cloud | Private Goal Runner and Jev access, and your own model keys (`TYPESAFE_API_KEY`, `TEXT_MODEL_API_KEY`) |
-
-The commented `goal-runner` job at the end of `workflow.yml` is the second route. It is not
-available to everyone: Goal Runner and Jev are private, you install `run_goal` at the Release you
-pin, and every Goal spends your own model tokens. It also has no Run page, no check and no
-Verification. Read its result's page text and `browser_errors` yourself: a Jev `DONE` is
-`completed_unverified`.
 
 ## Credentials
 
