@@ -63,6 +63,12 @@ Every example names a release tag such as `v1.2.3`. There is no "latest": choose
 this repository's releases. The GitHub example pins the action by that tag's commit too, as
 [GitHub](#github) says.
 
+## WordPress staging quickstart
+
+Follow the [WordPress staging quickstart](docs/wordpress-staging.md) to check a page of a
+reachable HTTPS WordPress staging Site, as a signed-out visitor and signed in as a test
+account, and to read the Run's evidence and verdict.
+
 ## The red job and the re-run
 
 A job that exits 5 is red until a Member judges what the Assessor could not: a Criterion it
