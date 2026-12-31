@@ -5,7 +5,10 @@ test account. `goalwrighte run` starts the Run on Goalwrighte Cloud.
 
 ## Before you begin
 
-Goalwrighte Cloud checks only a reachable HTTPS staging origin with completed Origin proof.
+Use a public HTTPS staging copy you control, with test content. For a first visit, a Site
+that has never passed Origin proof can have up to three read-only trial Runs, subject to
+allowance. Trials cannot sign in or submit forms. Verify Origin proof for signed-in checks
+and regular Runs. If proof has lapsed, renew it before starting another Run.
 
 **LocalWP and DDEV:** keep your local environment private. Do not expose it publicly to run
 this check. Wait until a reachable HTTPS staging copy exists, then run `goalwrighte run`
@@ -14,34 +17,32 @@ against that copy.
 You need:
 
 1. A reachable HTTPS WordPress staging Site, added in
-   [Goalwrighte Cloud](https://app.goalwrighte.com), with completed Origin proof. A Run on an
-   unproven origin is refused with exit `2`.
-2. An API token that an Owner creates on the Workspace page's **API access** tab: **CI only**,
+   [Goalwrighte Cloud](https://app.goalwrighte.com). If your account is waiting for approval,
+   sign in again after Staff approve it.
+2. For pipelines, an API token that an Owner creates on the Workspace page's **API access** tab: **CI only**,
    limited to this Site, with an expiry. See [Before you start](../README.md#before-you-start)
    and [A leaked API token](../README.md#a-leaked-api-token).
 
 ## Install the CLI
 
 Choose a release tag from this repository's releases. There is no `latest` tag. This example
-pins `v1.23.0`:
+pins `v1.24.0`:
 
 ```sh
-export GOALWRIGHTE_VERSION=v1.23.0
+export GOALWRIGHTE_VERSION=v1.24.0
 curl -fsSL "https://raw.githubusercontent.com/Raven-Cable/goalwrighte-cli/$GOALWRIGHTE_VERSION/install.sh" | sh
 "$HOME/.local/bin/goalwrighte" version
 ```
 
-Supply the token in `GOALWRIGHTE_API_TOKEN` from your secret store or local shell environment.
-In bash or zsh, this reads a pasted token without showing it or saving it in shell history:
-
-```sh
-read -rs GOALWRIGHTE_API_TOKEN
-export GOALWRIGHTE_API_TOKEN
-```
+For an interactive check, run `"$HOME/.local/bin/goalwrighte" login` and select the
+Workspace in your browser. To follow the pipeline examples below, supply the Site-scoped
+`GOALWRIGHTE_API_TOKEN` from a secret store instead. Leave it unset for interactive login.
+Keep the WordPress password in the dashboard only.
 
 ## Check a page as a visitor
 
-This Goal stays signed out and only reads public content. It does not change WordPress data.
+The example asks for a signed-out visit without changing anything. On a verified Site,
+`--site` alone does not enforce read-only mode.
 Replace the page and text with your own:
 
 ```gherkin
@@ -61,29 +62,30 @@ Use it in one of two ways:
   see the Site id and Goal id.
 - **Goal file:** save the one scenario in a `.feature` file and pass its path.
 
+For a pipeline, set `SITE_ID`, `VISITOR_GOAL_ID` and `COMMIT_SHA` to the Site id, the saved
+visitor Goal id and the commit deployed on staging. Use the actual page path.
 Run the stored Goal:
 
 ```sh
-"$HOME/.local/bin/goalwrighte" run --site <Site id> --goal <Goal id> \
-  --start-url "https://staging.example.com/<path>" --commit <commit sha>
+"$HOME/.local/bin/goalwrighte" run --site "$SITE_ID" --goal "$VISITOR_GOAL_ID" \
+  --start-url "https://staging.example.com/about/" --commit "$COMMIT_SHA"
 ```
 
-Or run the file:
+Or save the example as `visitor.feature` and run the file:
 
 ```sh
-"$HOME/.local/bin/goalwrighte" run --site <Site id> --goal-file <path> \
-  --start-url "https://staging.example.com/<path>" --commit <commit sha>
+"$HOME/.local/bin/goalwrighte" run --site "$SITE_ID" --goal-file ./visitor.feature \
+  --start-url "https://staging.example.com/about/" --commit "$COMMIT_SHA"
 ```
 
-`--start-url` must be on the proven HTTPS origin. Leave it out to start at the origin.
-`<commit sha>` is the commit of the code on staging. It lets the same command find the same Run
+`--start-url` must be on the Site’s HTTPS origin. Leave it out to start at the origin.
+`COMMIT_SHA` is the commit of the code on staging. It lets the same command find the same Run
 later. The Run happens on Goalwrighte Cloud. The CLI prints each Goal's status and the Run page
 address, then exits with an exit code.
 
 ## Check a signed-in page
 
-1. Confirm the staging host's Origin proof is complete. A Run on an unproven origin is refused
-   with exit `2`.
+1. Confirm the staging host's Origin proof is complete. A signed-in Goal requires verified ownership.
 2. Create a dedicated WordPress test account on staging with the least privilege the page
    needs, such as Subscriber. Do not use an Administrator or a production user.
 3. An Owner stores the account's username and password **only in the Goalwrighte Cloud
@@ -95,11 +97,13 @@ address, then exits with an exit code.
 Never put WordPress credentials in CLI flags, shell commands, `.feature` files, CI
 configuration, URLs, repository files or shared logs.
 
-The command carries no WordPress credentials:
+Set `PROFILE_GOAL_ID` to the signed-in Goal id. For example, open Profile and check
+that the Display Name field is visible without saving edits. Adjust the URL to your site.
+The command carries no WordPress credentials.
 
 ```sh
-"$HOME/.local/bin/goalwrighte" run --site <Site id> --goal <Goal id> \
-  --start-url "https://staging.example.com/<path>" --commit <commit sha>
+"$HOME/.local/bin/goalwrighte" run --site "$SITE_ID" --goal "$PROFILE_GOAL_ID" \
+  --start-url "https://staging.example.com/wp-admin/profile.php" --commit "$COMMIT_SHA"
 ```
 
 ## Read the evidence and the verdict
@@ -113,7 +117,7 @@ Assessment, in either direction.
 | --- | --- |
 | `0` | Passed: every Criterion was verified by a Member, or assessed passed with no Member judgment. Read the output to see which |
 | `1` | Failed: a Criterion was judged failed, or a Result is not Completed unverified |
-| `2` | Refused or misconfigured, such as a missing API token, an unproven origin or a start URL off the Site's origin |
+| `2` | Refused or misconfigured, such as a missing API token, a signed-in Goal without verified Origin proof or a start URL off the Site's origin |
 | `5` | Completed unverified, awaiting Verification |
 
 See [Exit codes](../README.md#exit-codes) for the rest.
