@@ -517,6 +517,111 @@ goalwrighte version
 The commit, ref and pipeline URL are shown on the Run page, so a Member can see what they are
 verifying.
 
+## Checking a hosted WordPress staging site
+
+### Sign in
+
+| Sign-in | For |
+| --- | --- |
+| `goalwrighte login`, "Sign in to the CLI" consent page | interactive terminal runs |
+| MCP OAuth at `https://app.goalwrighte.com/mcp`, "Connect an agent" consent page | an agent |
+| `GOALWRIGHTE_API_TOKEN` | "CI only" for `/v1` pipelines, or "Full access" for headless MCP |
+
+For an agent, the [Goalwrighte plugin](https://github.com/Raven-Cable/goalwrighte-plugins) sets up
+Claude Code (`/mcp`, then Authenticate) and Codex (`codex mcp login goalwrighte`).
+
+If a new account is pending approval, wait for approval and sign in again. Until then there is no
+Workspace and no Run can start.
+
+### The staging origin
+
+Use an owned, reachable public HTTPS staging origin, such as `https://staging.example.com`, not
+production. LocalWP and DDEV loopback addresses are unreachable by the hosted runner: use a
+reachable public HTTPS staging copy instead. Private networks and HTTP access gates such as HTTP
+Basic Auth are not supported.
+
+### Visitor walkthrough
+
+1. Run `goalwrighte login`. On the "Sign in to the CLI" consent page, choose the Workspace
+   for staging and select **Allow**. Use `--member` on each command after login. Otherwise an exported
+   `GOALWRIGHTE_API_TOKEN` takes precedence over your login and may select another Workspace.
+
+   ```sh
+   goalwrighte login
+   goalwrighte sites --member
+   ```
+
+   Each Site's Origin proof is `Not checked yet`, `Verified`, `Failed` or `Lapsed`.
+
+2. Find the enquiry form without submitting it:
+
+   ```sh
+   goalwrighte run --url https://staging.example.com --ask "Find the enquiry form on the Contact page. Do not submit it." --member
+   ```
+
+   The first `goalwrighte run --url` for an unproven origin guides an Owner through adding the
+   Site and checking Origin proof, or continuing with a limited read-only trial Run. Review the
+   drafted Goal, then answer `Start this Run? [yes/no]`. The trial and `--ask` both block form
+   submissions. Use `--ask` to keep that protection after proof.
+
+3. To reuse the check, save this as `enquiry-form.feature`. After proof, an ordinary Run of a
+   saved Goal has no read-only enforcement. It relies on the Goal's instruction to stop without
+   submitting the form.
+
+   ```gherkin
+   Feature: Enquiries
+     Scenario: Enquiry form is visible
+       Given I open the home page
+       When I open the Contact page
+       And I do not submit the enquiry form
+       Then an enquiry form with name, email and message fields is visible
+   ```
+
+   ```sh
+   goalwrighte goal save --site https://staging.example.com --goal-file enquiry-form.feature --member
+   goalwrighte run --url https://staging.example.com --goal "Enquiry form is visible" --member
+   ```
+
+   Saving a Goal needs `goalwrighte login` or a Full access token; a CI-only token cannot.
+
+4. Read the history and evidence:
+
+   ```sh
+   goalwrighte history --member
+   goalwrighte inspect --run <id> --evidence --screenshots-dir <dir> --member
+   goalwrighte inspect --run <id> --screenshot <step-id> --out <path> --member
+   ```
+
+`Assessed passed`, `Assessed failed` and `Unclear` are the automated Assessment. `Verified passed`
+is human Verification, recorded by a Member on the Run page and never by the CLI.
+
+### Signed-in prerequisites
+
+1. Origin proof is `Verified`: signing in needs a Verified Origin. Unproven Sites only allow read-only trial Runs and never sign in.
+2. An Owner enters the Username and Password of a dedicated least-privilege WordPress staging
+   account on the dashboard "Site credential" page, `/sites/{site}/credential` (Site Settings ->
+   Site credential -> Store a Site credential). Neither goes in a file, flag or command.
+3. The sign-in labels are set on "Sign-in configuration", `/sites/{site}/sign-in`, or with the
+   Owner-only MCP tool `save_sign_in_config`. Use `read_sign_in_config` to check the configuration
+   and `site_credential_status` to check whether the Site credential is stored.
+4. A stored Site Goal is saved with
+   `goalwrighte goal save --site <url-or-id> --goal-file <path> --needs-sign-in --member`,
+   or marked with "Mark as needing sign-in" on the Goal page or the MCP tool `set_goal_sign_in`.
+   On `goalwrighte run`, `--ask` always runs read-only. Inline `--goal-file` Runs and inline
+   `goals` on the MCP tool `start_run` do not sign in.
+
+Once signed in, inspect the page only. Do not submit forms, publish content or make purchases.
+
+Shipped limits:
+
+- Sign-in supports a single-step same-origin HTTPS username-and-password HTML form only.
+  Both `Sign-in URL` and `Success URL` must be on the Site's origin. The visible control labels
+  must match the controls' accessible names exactly. The landing URL must match `Success URL` exactly.
+- A Site has one Site credential.
+- A failed sign-in skips the Goal: `Skipped: sign-in failed`.
+- No MFA or 2FA, no CAPTCHA or bot challenge, and no off-origin SSO redirect.
+- No private network and no HTTP Basic Auth.
+
 ## A leaked API token
 
 An API token belongs to the Workspace and works until it expires or an Owner revokes it.
