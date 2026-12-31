@@ -37,7 +37,7 @@ binary and runs it.
 | 1 | A Result other than Completed unverified, or a Criterion judged failed, by a Member or by the Assessor with no Member judgment |
 | 2 | Refused or misconfigured, including an empty API token |
 | 3 | Platform failure, the wait for the Results ran out, or an answer the CLI does not know |
-| 4 | `quota_exhausted`: the Workspace's Plan has no allowance left this month (Runs, or Goal executions on the Goal-execution Plans; see [Quota](#quota)) |
+| 4 | `quota_exhausted`: the Run does not fit what is left of the Plan's allowance this month (Runs, or Goal executions on the Goal-execution Plans) or of a paid Spending limit; see [Quota](#quota) |
 | 5 | Completed unverified, awaiting Verification: a Criterion is unclear or not assessed and no Member judged it, or a Member must verify |
 
 The wait for the Assessment is bounded: `--wait-assessment` (5 minutes by default) once the
@@ -81,8 +81,8 @@ A Member can also overrule an Assessment after a job went green or red: re-runni
 then exits by the Member's judgment.
 
 The second invocation finds the Run because the CLI sends an `Idempotency-Key` built from the
-Site, the commit, the Goals, `--start-url` and `--timeout`. A Run that ended `failed` or `canceled` does not hold its key,
-so a re-run after a platform failure starts a new Run. `--new-run` starts another Run on a
+Site, the commit, the Goals, `--start-url` and `--timeout`. A Run that ended `failed` or `canceled`, or has a cancel
+requested, does not hold its key, so a re-run after it starts a new Run. `--new-run` starts another Run on a
 commit that already has one.
 
 To wait in the job instead of re-running it, pass `--wait-verification 30m`. The job then
@@ -566,15 +566,33 @@ These are not on sale yet. They are released together with their public pricing.
 - A Goal stopped by a failure of the platform or a model provider does not count, whatever the
   other Goals of its Run did. An error the Site can cause counts. A Goal whose login
   prerequisite failed, or that was skipped with the Goal it depends on, does not count.
-- Goal executions are not metered yet
-  ([#482](https://github.com/Nemesisesq/goalwrighte-cloud/issues/482)): until then the allowance
-  caps the Runs started, and no usage is reported.
+- A Run that does not fit what is left of the allowance, or of the Spending limit, is refused
+  whole and the job exits 4. A site out of read-only Runs exits 2 instead, and a Run awaiting
+  Verification exits 5.
+- A retry with the same `Idempotency-Key`, as the CLI sends for a commit, reads the Run it
+  started and uses no more. A failed, canceled or cancel-requested Run releases the key, so the
+  retry starts a new Run, which can use Goal executions again. A deliberate rerun counts again.
+- Where executions are not metered (everywhere but development and the Stripe sandbox today),
+  the allowance caps the Runs started, and no usage is reported.
+
+#### Caller compatibility
+
+The action and `gitlab.yml` need no change. Both run the CLI non-interactively, so it asks for
+no preflight, prints no cost and sends no `max_additional_cents`: the Owner's Spending limit caps
+what a pipeline spends. A person who confirms a preview in a terminal sends the previewed cost as
+that maximum.
+
+| Server | What a pipeline sees |
+| --- | --- |
+| Legacy Plan, or Goal executions not metered | No change |
+| Goal executions metered | No preflight and no printed cost. A start past the allowance or Spending limit is refused with the server's message and the job exits 4 |
+| Earlier Release | A direct API request with `max_additional_cents` is refused (400), never run uncapped |
 
 ### On either
 
 - A schedule reuses a Run only when its commit, Goals, start URL and timeout match one that
-  still holds its key. With no commit, after a failed or canceled Run, or with `new-run`, it
-  starts another.
+  still holds its key. With no commit, after a failed, canceled or cancel-requested Run, or with
+  `new-run`, it starts another.
 - A re-run that finds its Run starts nothing and uses no allowance. `--new-run` always starts a
   Run, which counts again.
 - When the allowance is used up the CLI exits 4. It exits 4 as well when a Run ends with the

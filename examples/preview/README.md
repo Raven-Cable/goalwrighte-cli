@@ -31,7 +31,7 @@ For inline Goals, the [application recipe](../pr-preview/README.md) explains how
 3. Add the host as a Site in [Goalwrighte Cloud](https://app.goalwrighte.com).
    Complete Origin proof for the host and keep that proof in place across deploys.
 4. Open **Goals → Write a Goal** and paste [delivery.feature](delivery.feature)
-   into **Gherkin scenario**. Save it signed out. It checks the pickup message
+   into **Journey**. Save it signed out. It checks the pickup message
    on the [sample page](public/index.html).
 5. Follow [Before you start](../../README.md#before-you-start) to get the Site id,
    Goal id and an expiring CI-only token limited to this Site.

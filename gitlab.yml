@@ -11,6 +11,12 @@
 #       GOALWRIGHTE_SITE: <Site id>
 #       GOALWRIGHTE_GOALS: <Goal id> <Goal id>
 #
+# On a Goal-execution Plan each Goal in a Run is one Goal execution. A paid Plan spends past its
+# allowance only up to the Spending limit an Owner sets, which starts at $0; past it, or past a
+# free allowance, the job exits 4. A re-run of a commit reads its Run and uses no more. A failed,
+# canceled or cancel-requested Run releases its key instead: the re-run starts a new Run, which
+# can use Goal executions again.
+#
 # The API token comes from a masked, protected CI/CD variable named GOALWRIGHTE_API_TOKEN.
 # Optional variables: GOALWRIGHTE_START_URL, GOALWRIGHTE_TIMEOUT, GOALWRIGHTE_WAIT,
 # GOALWRIGHTE_WAIT_ASSESSMENT, GOALWRIGHTE_WAIT_VERIFICATION,
