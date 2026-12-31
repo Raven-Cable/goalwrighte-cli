@@ -49,8 +49,9 @@ cannot change the exit code there; pass `--require-verification` as well to skip
 
 ## Before you start
 
-1. The Site is proven. A Run starts only on a Site whose Origin proof holds; on any other
-   origin the start is refused and the job exits 2.
+1. Verify the Site’s Origin proof for regular CI runs. A public Site that has never passed
+   proof can have up to three read-only trial Runs, subject to allowance. Trials cannot sign
+   in or send forms. If proof lapses, verify it again before starting a Run.
 2. The Goals are stored on the Site. The CLI starts them by id. On the Site's Goals tab, tick
    the Goals and click **Run in CI**: it shows their ids and these examples with the ids and
    the current release filled in. `GET /v1/sites` and `GET /v1/sites/{site}/goals` list them
@@ -62,6 +63,12 @@ cannot change the exit code there; pass `--require-verification` as well to skip
 Every example names a release tag such as `v1.2.3`. There is no "latest": choose a tag from
 this repository's releases. The GitHub example pins the action by that tag's commit too, as
 [GitHub](#github) says.
+
+## WordPress staging quickstart
+
+Follow the [WordPress staging quickstart](docs/wordpress-staging.md) to check a page of a
+reachable HTTPS WordPress staging Site, as a signed-out visitor and signed in as a test
+account, and to read the Run's evidence and verdict.
 
 ## The red job and the re-run
 
